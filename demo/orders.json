@@ -1,0 +1,42 @@
+[
+  {
+    "name": "#1001", "email": "alice@example.com", "createdAt": "2026-12-01T16:20:00Z", "cancelledAt": null,
+    "displayFinancialStatus": "PAID", "displayFulfillmentStatus": "FULFILLED",
+    "lineItems": {"nodes": [{"title": "Cedar & Smoke Candle 8oz", "quantity": 2}]},
+    "fulfillments": [{"displayStatus": "IN_TRANSIT", "estimatedDeliveryAt": "2026-12-11T23:00:00Z", "deliveredAt": null,
+      "trackingInfo": [{"company": "UPS", "number": "1Z999AA10123456784", "url": "https://www.ups.com/track?tracknum=1Z999AA10123456784"}]}]
+  },
+  {
+    "name": "#1002", "email": "ben@example.com", "createdAt": "2026-11-20T10:05:00Z", "cancelledAt": null,
+    "displayFinancialStatus": "PAID", "displayFulfillmentStatus": "FULFILLED",
+    "lineItems": {"nodes": [{"title": "Fiddle Leaf Care Kit", "quantity": 1}]},
+    "fulfillments": [{"displayStatus": "DELIVERED", "estimatedDeliveryAt": "2026-11-26T23:00:00Z", "deliveredAt": "2026-11-26T18:42:00Z",
+      "trackingInfo": [{"company": "UPS", "number": "1Z999AA10123456785", "url": "https://www.ups.com/track?tracknum=1Z999AA10123456785"}]}]
+  },
+  {
+    "name": "#1003", "email": "chloe@example.com", "createdAt": "2026-12-08T21:47:00Z", "cancelledAt": null,
+    "displayFinancialStatus": "PAID", "displayFulfillmentStatus": "UNFULFILLED",
+    "lineItems": {"nodes": [{"title": "Lavender Field Candle 12oz", "quantity": 1}, {"title": "Wick Trimmer", "quantity": 1}]},
+    "fulfillments": []
+  },
+  {
+    "name": "#1004", "email": "dev@example.com", "createdAt": "2026-11-28T08:12:00Z", "cancelledAt": "2026-11-28T09:30:00Z",
+    "displayFinancialStatus": "REFUNDED", "displayFulfillmentStatus": "UNFULFILLED",
+    "lineItems": {"nodes": [{"title": "Sea Salt Candle 8oz", "quantity": 3}]},
+    "fulfillments": []
+  },
+  {
+    "name": "#1005", "email": "emma@example.com", "createdAt": "2026-11-25T13:00:00Z", "cancelledAt": null,
+    "displayFinancialStatus": "PAID", "displayFulfillmentStatus": "FULFILLED",
+    "lineItems": {"nodes": [{"title": "Monstera Repotting Kit", "quantity": 1}]},
+    "fulfillments": [{"displayStatus": "DELIVERED", "estimatedDeliveryAt": "2026-12-02T23:00:00Z", "deliveredAt": "2026-12-02T15:10:00Z",
+      "trackingInfo": [{"company": "UPS", "number": "1Z999AA10123456786", "url": "https://www.ups.com/track?tracknum=1Z999AA10123456786"}]}]
+  },
+  {
+    "name": "#1006", "email": "farid@example.com", "createdAt": "2026-12-03T11:30:00Z", "cancelledAt": null,
+    "displayFinancialStatus": "PAID", "displayFulfillmentStatus": "PARTIALLY_FULFILLED",
+    "lineItems": {"nodes": [{"title": "Cedar & Smoke Candle 8oz", "quantity": 1}, {"title": "Ceramic Planter (Sage)", "quantity": 1}]},
+    "fulfillments": [{"displayStatus": "IN_TRANSIT", "estimatedDeliveryAt": "2026-12-10T23:00:00Z", "deliveredAt": null,
+      "trackingInfo": [{"company": "UPS", "number": "1Z999AA10123456787", "url": "https://www.ups.com/track?tracknum=1Z999AA10123456787"}]}]
+  }
+]
