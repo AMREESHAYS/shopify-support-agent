@@ -1,0 +1,19 @@
+# systemd service: keeps the agent checking the inbox, and restarts it after errors or reboots.
+# Install: copy to /etc/systemd/system/, then `systemctl enable --now shopify-support-agent`.
+[Unit]
+Description=Shopify support agent (drafts replies to support emails)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=agent
+WorkingDirectory=/opt/shopify-support-agent
+EnvironmentFile=/opt/shopify-support-agent/.env
+ExecStart=/home/agent/.local/bin/uv run python -m shopify_support_agent watch --every 60
+Restart=always
+RestartSec=60
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

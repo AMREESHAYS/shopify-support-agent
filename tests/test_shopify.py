@@ -28,6 +28,6 @@ def test_unknown_order():
     assert order_for_customer(SHOP, "9999", "alice@example.com") == {"found": False}
 
 
-@pytest.mark.parametrize("bad", ["1001 OR email:*", "abc", "", "#", "1" * 13])
+@pytest.mark.parametrize("bad", ["1001 OR email:*", "abc", "", "#", "1" * 13, "１００１"])
 def test_rejects_non_numbers_before_querying_shopify(bad):
-    assert order_for_customer(SHOP, bad, "alice@example.com")["found"] is False
+    assert order_for_customer(SHOP, bad, "alice@example.com") == {"found": False, "error": "That is not a valid order number."}

@@ -3,6 +3,7 @@
 import json
 import re
 import urllib.request
+from collections.abc import Callable
 from pathlib import Path
 
 API_VERSION = "2026-10"
@@ -29,7 +30,7 @@ query FindOrder($q: String!) {
 }
 """
 
-ORDER_NUMBER = re.compile(r"#?(\d{1,12})")
+ORDER_NUMBER = re.compile(r"#?(\d{1,12})", re.ASCII)  # ASCII: Python's \d also matches "１００１"
 
 
 class ShopifyError(RuntimeError):
@@ -37,7 +38,7 @@ class ShopifyError(RuntimeError):
 
 
 class ShopifyClient:
-    def __init__(self, store: str, token: str):
+    def __init__(self, store: str, token: str | Callable[[], str]):
         self.url = f"https://{store}/admin/api/{API_VERSION}/graphql.json"
         self.token = token
 
@@ -45,7 +46,11 @@ class ShopifyClient:
         req = urllib.request.Request(
             self.url,
             data=json.dumps({"query": query, "variables": variables}).encode(),
-            headers={"Content-Type": "application/json", "X-Shopify-Access-Token": self.token},
+            headers={
+                "Content-Type": "application/json",
+                # A callable token (connect.TokenFile.token) refreshes itself when it expires.
+                "X-Shopify-Access-Token": self.token() if callable(self.token) else self.token,
+            },
             method="POST",
         )
         with urllib.request.urlopen(req, timeout=20) as resp:

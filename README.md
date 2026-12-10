@@ -2,6 +2,8 @@
 
 An AI agent that reads a Shopify store's customer-support inbox and drafts a reply to every routine email, such as "where is my order?", "has it shipped?" or "what's your return policy?". It uses live order data from Shopify. Anything risky, like a refund, a damaged item, a chargeback threat or an angry customer, goes to a human with a short note instead.
 
+**Live demo:** https://amreeshays.github.io/shopify-support-agent/ (try it on a sample store in your browser, no setup).
+
 It never sends email on its own. Replies land in the inbox's **Drafts** folder for a person to check and send.
 
 ```
@@ -30,18 +32,53 @@ Support inboxes are public, so the agent treats every email as untrusted:
 
 ## Setup
 
-Requirements: Python 3.12+, [uv](https://docs.astral.sh/uv/), a Claude API account, a Shopify store and an IMAP mailbox.
+Requirements: Python 3.12+, [uv](https://docs.astral.sh/uv/), a Claude API key, a Shopify store, an IMAP mailbox, and an always-on Linux server with a fixed IP address.
 
-1. **Shopify:** in the store admin go to *Settings → Apps → Develop apps*, create an app, give it the `read_orders` Admin API scope (add `read_all_orders` for orders older than 60 days), install it and copy the Admin API access token.
-2. **Claude API:** run `ant auth login`, or set `ANTHROPIC_API_KEY`.
-3. **Inbox:** for Gmail, turn on 2-step verification, create an app password, and use `imap.gmail.com` with `DRAFTS_FOLDER=[Gmail]/Drafts`.
-4. Copy `.env.example` to `.env`, fill it in, and write the store's policies in a markdown file (see `demo/policy.md`).
+Shopify no longer lets store owners create private apps with a permanent token in their admin, so the agent connects through an app you create in Shopify's Dev Dashboard. The store owner only clicks two links and sends back one code. They never share a password.
+
+### 1. Create the Shopify app (once, for all your clients)
+
+1. Sign in at [dev.shopify.com](https://dev.shopify.com/dashboard/) and create an app.
+2. In the app's version, set the access scope `read_orders`, and add `https://amreeshays.github.io/shopify-support-agent/connect/` as an allowed redirection URL. If you fork this repo, host [`docs/connect/`](docs/connect/) yourself and change `REDIRECT_URI` in [`connect.py`](src/shopify_support_agent/connect.py).
+3. Copy the client ID and client secret into `.env` as `SHOPIFY_CLIENT_ID` and `SHOPIFY_CLIENT_SECRET`.
+
+### 2. Connect a client's store
+
+1. In the app's **Distribution** card choose **Custom distribution**, enter the client's `myshopify.com` domain and generate an install link.
+2. Since 20 November 2026, Shopify requires an **IP allowlist** for apps installed on stores outside your organization. In the app's **Settings**, add your server's fixed IP address and turn on **Enforce IP allowlist**.
+3. Send the client the install link. After they install, run:
+
+```bash
+uv run python -m shopify_support_agent connect start --shop their-store.myshopify.com
+```
+
+4. Send them the link it prints. They approve read-only access and land on a page showing a connection code, which they send back to you. Then run:
+
+```bash
+uv run python -m shopify_support_agent connect finish 'THE-CODE-THEY-SENT'
+```
+
+This checks Shopify's signature and saves an expiring token to `shopify-token.json` (readable only by you). The agent renews it every hour by itself. If it goes unused for 90 days, run `connect start` again.
+
+Stores that still have an old admin-created custom app can skip this: set `SHOPIFY_STORE` and `SHOPIFY_ADMIN_TOKEN` instead.
+
+### 3. Claude API and inbox
+
+- **Claude API:** the store owner creates a key on their own account at console.anthropic.com, so they pay for usage directly, and enters it as `ANTHROPIC_API_KEY` on the server.
+- **Inbox:** for Gmail, turn on 2-step verification, create an app password, and use `imap.gmail.com` with `DRAFTS_FOLDER=[Gmail]/Drafts`.
+- Copy `.env.example` to `.env`, fill it in, and write the store's policies in a markdown file (see `demo/policy.md`).
+
+### 4. Run it on the server
+
+The server needs a fixed IP address for Shopify's allowlist, so a small VPS works and a free scheduled job (such as GitHub Actions) doesn't. To try it in a terminal:
 
 ```bash
 uv sync
 set -a; source .env; set +a
 uv run python -m shopify_support_agent watch          # check the inbox every 60 s
 ```
+
+To keep it running after logout, reboots and errors, install [`deploy/shopify-support-agent.service`](deploy/shopify-support-agent.service) with systemd (it expects the code in `/opt/shopify-support-agent` and a user called `agent`; edit the paths to match).
 
 To try one email without an inbox:
 
@@ -54,16 +91,17 @@ uv run python -m shopify_support_agent ask --demo --from alice@example.com --bod
 ## Tests
 
 ```bash
-uv run pytest            # 15 tests, no API key needed, runs in ~2 s
+uv run pytest            # 31 tests, no API key needed, runs in ~2 s
 uv run python evals/run.py   # 12 real emails through Claude against the demo store (costs API credits)
 ```
 
-- **Unit tests** cover the order lookup and privacy check, email parsing and reply threading. They also run the agent's tool loop against a local fake of the Claude API, which checks that the sender can't be spoofed, that escalation wins over a reply, and that no decision means a human handles it.
+- **Unit tests** cover the order lookup and privacy check, the store connection (forged or tampered codes, wrong stores, token renewal), email parsing and reply threading. They also run the agent's tool loop against a local fake of the Claude API, which checks that the sender can't be spoofed, that escalation wins over a reply, and that no decision means a human handles it.
 - **Evals** ([`evals/cases.json`](evals/cases.json)) are 12 realistic emails, each with the expected decision and the text that must or must not appear in the reply. They include tracking requests, a stranger asking about someone else's order, refunds, "delivered but not received", damaged items, a chargeback threat and a prompt-injection attempt.
 
 ## How it works
 
 - [`shopify.py`](src/shopify_support_agent/shopify.py): one read-only GraphQL query (Admin API `2026-10`) and the rule for what the agent may see.
+- [`connect.py`](src/shopify_support_agent/connect.py): Shopify's authorization code grant without a web server, plus expiring-token renewal.
 - [`agent.py`](src/shopify_support_agent/agent.py): Claude with three tools, `lookup_order`, `reply_to_customer` and `escalate_to_human`, driven by the Anthropic SDK's tool runner.
 - [`mailbox.py`](src/shopify_support_agent/mailbox.py): IMAP reading without marking mail as read, plus saving drafts and starring escalations.
 
@@ -71,7 +109,8 @@ The model is `claude-opus-5-5` by default. Set `SUPPORT_MODEL` to change it.
 
 ## Limitations
 
-- Tested against the demo store and a fake API. It has not yet been run against a live Shopify store, so field names follow Shopify's `2026-10` API reference.
+- Tested against the demo store and fake Shopify and Claude APIs. It has not yet been run against a live Shopify store, so field names and the connection flow follow Shopify's documentation (`2026-10` API).
+- Only orders from the last 60 days are visible with the `read_orders` scope.
 - English emails only, and one order per email.
 - Plain-text replies. HTML email bodies are read but answered in plain text.
 

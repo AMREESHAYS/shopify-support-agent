@@ -1,6 +1,7 @@
-"""Command line: `demo` (sample store), `ask` (one email), `watch` (IMAP inbox)."""
+"""Command line: `connect` (link a store), `ask` (one email), `watch` (IMAP inbox)."""
 
 import argparse
+import json
 import os
 import sys
 import time
@@ -8,6 +9,7 @@ from pathlib import Path
 
 import anthropic
 
+from . import connect
 from .agent import handle_email
 from .shopify import DemoShopify, ShopifyClient
 
@@ -24,8 +26,36 @@ def env(name: str) -> str:
 def store(demo: bool):
     if demo:
         return DemoShopify(DEMO / "orders.json"), "Lumen & Leaf", (DEMO / "policy.md").read_text()
-    shop = ShopifyClient(env("SHOPIFY_STORE"), env("SHOPIFY_ADMIN_TOKEN"))
+    if os.environ.get("SHOPIFY_ADMIN_TOKEN"):  # stores that still have an old admin-created app
+        shop = ShopifyClient(env("SHOPIFY_STORE"), env("SHOPIFY_ADMIN_TOKEN"))
+    else:
+        tokens = connect.TokenFile(token_file(), env("SHOPIFY_CLIENT_ID"), env("SHOPIFY_CLIENT_SECRET"))
+        shop = ShopifyClient(tokens.load()["shop"], tokens.token)
     return shop, env("STORE_NAME"), Path(env("POLICY_FILE")).read_text()
+
+
+def token_file() -> Path:
+    return Path(os.environ.get("SHOPIFY_TOKEN_FILE", "shopify-token.json"))
+
+
+def run_connect(args):
+    pending = token_file().with_suffix(".pending.json")
+    if args.step == "start":
+        state = connect.new_state()
+        url = connect.authorize_url(args.shop, env("SHOPIFY_CLIENT_ID"), state)
+        pending.write_text(json.dumps({"shop": args.shop, "state": state}))
+        print("Send this link to the store owner. After approving, they'll see a connection code to send back:\n")
+        print(url)
+        return
+    expected = json.loads(pending.read_text())
+    params = connect.verify_callback(args.code, env("SHOPIFY_CLIENT_SECRET"), expected["state"])
+    if params["shop"] != expected["shop"]:
+        sys.exit(f"Code is for {params['shop']}, but the link was sent to {expected['shop']}.")
+    tokens = connect.TokenFile(token_file(), env("SHOPIFY_CLIENT_ID"), env("SHOPIFY_CLIENT_SECRET"))
+    tokens.save(connect.exchange_code(params["shop"], env("SHOPIFY_CLIENT_ID"), env("SHOPIFY_CLIENT_SECRET"),
+                                      params["code"]))
+    pending.unlink()
+    print(f"Connected to {params['shop']} (read_orders). Token saved to {token_file()}.")
 
 
 def show(decision):
@@ -46,7 +76,16 @@ def main():
     watch = sub.add_parser("watch", help="draft replies for unread emails in an IMAP inbox")
     watch.add_argument("--every", type=int, default=60, help="seconds between checks")
     watch.add_argument("--demo", action="store_true")
+    con = sub.add_parser("connect", help="link a client's Shopify store (read-only)")
+    steps = con.add_subparsers(dest="step", required=True)
+    steps.add_parser("start", help="print the approval link").add_argument("--shop", required=True,
+                                                                         help="store.myshopify.com")
+    steps.add_parser("finish", help="save the token").add_argument("code", help="connection code the owner sent")
     args = p.parse_args()
+
+    if args.cmd == "connect":
+        run_connect(args)
+        return
 
     client = anthropic.Anthropic()
     shop, name, policy = store(args.demo)
