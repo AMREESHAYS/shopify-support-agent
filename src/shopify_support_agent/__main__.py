@@ -84,7 +84,10 @@ def main():
     args = p.parse_args()
 
     if args.cmd == "connect":
-        run_connect(args)
+        try:
+            run_connect(args)
+        except (ValueError, RuntimeError) as e:
+            sys.exit(f"Error: {e}")
         return
 
     client = anthropic.Anthropic()

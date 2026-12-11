@@ -15,6 +15,7 @@ import os
 import re
 import secrets
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -61,8 +62,12 @@ def _post_form(url: str, fields: dict) -> dict:
         headers={"Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json"},
         method="POST",
     )
-    with urllib.request.urlopen(req, timeout=20) as resp:
-        return json.load(resp)
+    try:
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            return json.load(resp)
+    except urllib.error.HTTPError as e:
+        # Shopify explains the refusal in the body (e.g. an expired or already-used code)
+        raise RuntimeError(f"Shopify refused ({e.code}): {e.read().decode(errors='replace')[:300]}") from None
 
 
 def _saved(shop: str, resp: dict) -> dict:

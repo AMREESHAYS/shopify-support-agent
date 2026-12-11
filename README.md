@@ -36,28 +36,32 @@ Requirements: Python 3.12+, [uv](https://docs.astral.sh/uv/), a Claude API key, 
 
 Shopify no longer lets store owners create private apps with a permanent token in their admin, so the agent connects through an app you create in Shopify's Dev Dashboard. The store owner only clicks two links and sends back one code. They never share a password.
 
-### 1. Create the Shopify app (once, for all your clients)
+### 1. Create a Shopify app for each client
+
+A custom-distribution app can be installed on only one store (or the stores of one Shopify Plus organization), so each client gets their own app with its own client ID and secret. Before you can distribute any app, Shopify asks you to verify your identity and your partner account's business email (the app's **Distribution** page shows what is missing).
 
 1. Sign in at [dev.shopify.com](https://dev.shopify.com/dashboard/) and create an app.
 2. In the app's version, set the access scope `read_orders`, add `https://amreeshays.github.io/shopify-support-agent/connect/` as an allowed redirection URL, turn off **Embed app in Shopify admin** and turn on **Use legacy install flow** (the agent asks for its scope in the connection link). If you fork this repo, host [`docs/connect/`](docs/connect/) yourself and change `REDIRECT_URI` in [`connect.py`](src/shopify_support_agent/connect.py).
 3. Orders count as protected customer data. In the app's **Settings > Access requests > Protected customer data**, click **Manage**, select **Level 1: Customer data** and the **Email** field (the agent checks the sender's email against the order), give **Customer service** as the reason, and save. Without this, order lookups fail with "This app is not approved to access the Order object".
-4. Copy the client ID and client secret into `.env` as `SHOPIFY_CLIENT_ID` and `SHOPIFY_CLIENT_SECRET`.
+4. Copy the client ID and client secret into `.env` as `SHOPIFY_CLIENT_ID` and `SHOPIFY_CLIENT_SECRET`. With several clients on one machine, give each its own env file (for example `.env.storename`, ignored by git) and set `SHOPIFY_TOKEN_FILE` to a separate file per client.
 
 ### 2. Connect a client's store
 
-1. In the app's **Distribution** card choose **Custom distribution**, enter the client's `myshopify.com` domain and generate an install link.
-2. Since 20 November 2026, Shopify requires an **IP allowlist** for apps installed on stores outside your organization. In the app's **Settings**, add your server's fixed IP address and turn on **Enforce IP allowlist**.
+1. In the app's **Distribution** card choose **Custom distribution** (permanent), enter the client's `myshopify.com` domain, leave the multi-store option off unless they're on Shopify Plus, and generate an install link.
+2. Since 20 November 2026, Shopify requires an **IP allowlist** for apps installed on stores outside your organization. In the app's **Settings > IP allowlist**, add your server's fixed IP address and save. You turn on enforcement in step 5.
 3. Send the client the install link. After they install, run:
 
 ```bash
 uv run python -m shopify_support_agent connect start --shop their-store.myshopify.com
 ```
 
-4. Send them the link it prints. They approve read-only access and land on a page showing a connection code, which they send back to you. Then run:
+4. Send them the link it prints. They approve read-only access and land on a page showing a connection code, which they send back to you. Run this soon after, because the code expires within minutes (if it says the code "was not found or was already used", run `connect start` again):
 
 ```bash
 uv run python -m shopify_support_agent connect finish 'THE-CODE-THEY-SENT'
 ```
+
+5. Once the agent has looked up at least one order from your server (so Shopify's test has traffic to check), open **IP allowlist** again, click **Run test** (it should report 0 requests blocked), turn on **Enforce IP allowlist** and save. Shopify shows a confirmation and may ask for your two-step code. If the save seems to do nothing, reload the page and check the badge says **Enabled**. From then on, requests from any other address get `403 Forbidden`.
 
 On a development store in your own organization the `connect start` link alone installs the app, so you can try the whole flow there first.
 

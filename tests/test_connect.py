@@ -93,3 +93,16 @@ def test_expired_refresh_token_asks_to_reconnect(tmp_path):
              "refresh_token": "r", "refresh_expires_at": 0})
     with pytest.raises(RuntimeError, match="connect start"):
         tf.token()
+
+
+def test_shopify_refusal_reason_is_shown(monkeypatch):
+    import io
+    import urllib.error
+    body = b'{"error":"invalid_request","error_description":"The authorization code was not found or was already used"}'
+
+    def refuse(req, timeout):
+        raise urllib.error.HTTPError(req.full_url, 400, "Bad Request", {}, io.BytesIO(body))
+
+    monkeypatch.setattr(connect.urllib.request, "urlopen", refuse)
+    with pytest.raises(RuntimeError, match="already used"):
+        connect._post_form("https://shop.myshopify.com/admin/oauth/access_token", {})
