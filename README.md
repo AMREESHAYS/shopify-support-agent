@@ -39,8 +39,9 @@ Shopify no longer lets store owners create private apps with a permanent token i
 ### 1. Create the Shopify app (once, for all your clients)
 
 1. Sign in at [dev.shopify.com](https://dev.shopify.com/dashboard/) and create an app.
-2. In the app's version, set the access scope `read_orders`, and add `https://amreeshays.github.io/shopify-support-agent/connect/` as an allowed redirection URL. If you fork this repo, host [`docs/connect/`](docs/connect/) yourself and change `REDIRECT_URI` in [`connect.py`](src/shopify_support_agent/connect.py).
-3. Copy the client ID and client secret into `.env` as `SHOPIFY_CLIENT_ID` and `SHOPIFY_CLIENT_SECRET`.
+2. In the app's version, set the access scope `read_orders`, add `https://amreeshays.github.io/shopify-support-agent/connect/` as an allowed redirection URL, turn off **Embed app in Shopify admin** and turn on **Use legacy install flow** (the agent asks for its scope in the connection link). If you fork this repo, host [`docs/connect/`](docs/connect/) yourself and change `REDIRECT_URI` in [`connect.py`](src/shopify_support_agent/connect.py).
+3. Orders count as protected customer data. In the app's **Settings > Access requests > Protected customer data**, click **Manage**, select **Level 1: Customer data** and the **Email** field (the agent checks the sender's email against the order), give **Customer service** as the reason, and save. Without this, order lookups fail with "This app is not approved to access the Order object".
+4. Copy the client ID and client secret into `.env` as `SHOPIFY_CLIENT_ID` and `SHOPIFY_CLIENT_SECRET`.
 
 ### 2. Connect a client's store
 
@@ -57,6 +58,8 @@ uv run python -m shopify_support_agent connect start --shop their-store.myshopif
 ```bash
 uv run python -m shopify_support_agent connect finish 'THE-CODE-THEY-SENT'
 ```
+
+On a development store in your own organization the `connect start` link alone installs the app, so you can try the whole flow there first.
 
 This checks Shopify's signature and saves an expiring token to `shopify-token.json` (readable only by you). The agent renews it every hour by itself. If it goes unused for 90 days, run `connect start` again.
 
