@@ -2,6 +2,7 @@
 
 import json
 import re
+import urllib.error
 import urllib.request
 from collections.abc import Callable
 from pathlib import Path
@@ -53,8 +54,17 @@ class ShopifyClient:
             },
             method="POST",
         )
-        with urllib.request.urlopen(req, timeout=20) as resp:
-            data = json.load(resp)
+        try:
+            with urllib.request.urlopen(req, timeout=20) as resp:
+                data = json.load(resp)
+        except urllib.error.HTTPError as e:
+            if e.code == 403:
+                raise ShopifyError(
+                    "Shopify refused the request (403). Most likely this server's IP address isn't on the "
+                    "app's IP allowlist (Dev Dashboard > app > Settings > IP allowlist), or the app was removed "
+                    "from the store."
+                ) from None
+            raise
         if data.get("errors"):
             raise ShopifyError(json.dumps(data["errors"]))
         return data["data"]

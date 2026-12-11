@@ -31,3 +31,17 @@ def test_unknown_order():
 @pytest.mark.parametrize("bad", ["1001 OR email:*", "abc", "", "#", "1" * 13, "１００１"])
 def test_rejects_non_numbers_before_querying_shopify(bad):
     assert order_for_customer(SHOP, bad, "alice@example.com") == {"found": False, "error": "That is not a valid order number."}
+
+
+def test_403_points_to_the_ip_allowlist(monkeypatch):
+    import io
+    import urllib.error
+
+    from shopify_support_agent import shopify
+
+    def refuse(req, timeout):
+        raise urllib.error.HTTPError(req.full_url, 403, "Forbidden", {}, io.BytesIO(b""))
+
+    monkeypatch.setattr(shopify.urllib.request, "urlopen", refuse)
+    with pytest.raises(shopify.ShopifyError, match="IP allowlist"):
+        shopify.ShopifyClient("shop.myshopify.com", "token").find_order("#1001")
