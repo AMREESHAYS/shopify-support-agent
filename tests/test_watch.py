@@ -1,0 +1,84 @@
+"""The watch loop must survive hostile emails: one bad message goes to a human, the next customer is still served."""
+
+import sys
+from email import message_from_bytes, policy
+
+import pytest
+
+from shopify_support_agent import __main__ as app
+from shopify_support_agent import mailbox
+from shopify_support_agent.agent import Decision
+
+
+def raw(subject="Order", charset="utf-8", body="Where is #1001?"):
+    return (f"From: alice@example.com\r\nSubject: {subject}\r\nContent-Type: text/plain; charset={charset}\r\n\r\n"
+            f"{body}").encode()
+
+
+class FakeImap:
+    def __init__(self, emails):
+        self.emails, self.flags, self.saved = emails, [set() for _ in emails], []
+
+    def login(self, *a): pass
+    def select(self, *a): pass
+
+    def uid(self, cmd, uid, *args):
+        if cmd == "SEARCH":
+            return "OK", [b" ".join(str(i).encode() for i, f in enumerate(self.flags) if not f)]
+        if cmd == "FETCH":
+            return "OK", [(b"", self.emails[int(uid)])]
+        self.flags[int(uid)].add(args[1])
+
+    def append(self, folder, flags, date, data):
+        self.saved.append((folder, message_from_bytes(data, policy=policy.default)))
+
+
+class Stop(BaseException):
+    pass
+
+
+def watch(monkeypatch, emails, model=lambda *a, **kw: Decision("reply", message="Hello")):
+    imap = FakeImap(emails)
+
+    def stop(_):
+        raise Stop
+
+    monkeypatch.setattr(mailbox.imaplib, "IMAP4_SSL", lambda host: imap)
+    monkeypatch.setattr(app, "handle_email", model)
+    monkeypatch.setattr(app, "env", lambda name: "help@store.example")
+    monkeypatch.setattr(app.time, "sleep", stop)
+    monkeypatch.setattr(app.anthropic, "Anthropic", lambda: None)
+    monkeypatch.setattr(sys, "argv", ["agent", "watch", "--demo"])
+    with pytest.raises(Stop):
+        app.main()
+    return imap
+
+
+def test_unreadable_email_goes_to_a_human_and_the_next_is_answered(monkeypatch):
+    imap = watch(monkeypatch, [raw(charset="nonsense-1"), raw()])
+    assert imap.flags == [{"(\\Flagged)"}, {"(\\Seen)"}]
+    assert [folder for folder, _ in imap.saved] == ["INBOX", "Drafts"]
+    assert imap.saved[0][1]["Subject"].startswith("[Needs a human]")
+
+
+def test_subject_that_decodes_to_two_lines_is_answered(monkeypatch):
+    imap = watch(monkeypatch, [raw(subject="=?utf-8?q?Order=0ABcc:_x@evil.example?=")])
+    assert imap.saved[0][1]["Subject"] == "Re: Order Bcc: x@evil.example"
+    assert imap.saved[0][1]["Bcc"] is None
+
+
+def test_multi_line_escalation_reason(monkeypatch):
+    imap = watch(monkeypatch, [raw()], lambda *a, **kw: Decision("escalate", reason="refund\nrequest", note="n"))
+    assert imap.saved[0][1]["Subject"] == "[Needs a human] refund request: Order"
+
+
+def test_outage_still_stops_the_loop_so_the_email_is_retried(monkeypatch):
+    def outage(*a, **kw):
+        raise ConnectionError
+
+    with pytest.raises(ConnectionError):
+        watch(monkeypatch, [raw()], outage)
+
+
+def test_long_body_is_cut():
+    assert len(mailbox.parse(raw(body="A" * 5_000_000))["body"]) < 21_000

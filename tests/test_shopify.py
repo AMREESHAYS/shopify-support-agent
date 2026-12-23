@@ -24,6 +24,11 @@ def test_other_sender_gets_no_details():
     assert "1Z999" not in str(r)
 
 
+def test_order_without_email_matches_nobody(monkeypatch):
+    monkeypatch.setattr(SHOP, "orders", [dict(SHOP.orders[0], email=None)])
+    assert order_for_customer(SHOP, "1001", "")["verified"] is False
+
+
 def test_unknown_order():
     assert order_for_customer(SHOP, "9999", "alice@example.com") == {"found": False}
 

@@ -98,7 +98,7 @@ uv run python -m shopify_support_agent ask --demo --from alice@example.com --bod
 ## Tests
 
 ```bash
-uv run pytest            # 31 tests, no API key needed, runs in ~2 s
+uv run pytest            # 39 tests, no API key needed, runs in ~4 s
 uv run python evals/run.py   # 12 real emails through Claude against the demo store (costs API credits)
 ```
 

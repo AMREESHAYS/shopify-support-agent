@@ -98,7 +98,8 @@ def order_for_customer(shop: ShopifyClient, number: str, sender_email: str) -> d
         return {"found": False, "error": "That is not a valid order number."}
     if order is None:
         return {"found": False}
-    if (order.get("email") or "").strip().lower() != sender_email.strip().lower():
+    owner, sender = (order.get("email") or "").strip().lower(), sender_email.strip().lower()
+    if not owner or owner != sender:  # phone and in-person orders can have no email, which must never match
         return {
             "found": True,
             "verified": False,

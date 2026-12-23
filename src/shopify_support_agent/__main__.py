@@ -98,19 +98,27 @@ def main():
                           store_name=name, policy=policy))
         return
 
-    from .mailbox import Mailbox
+    from .mailbox import Mailbox, parse
 
     box = Mailbox(env("IMAP_HOST"), env("IMAP_USER"), env("IMAP_PASSWORD"),
                   os.environ.get("DRAFTS_FOLDER", "Drafts"))
     while True:
-        for uid, mail in box.unread():
-            decision = handle_email(client, shop, sender=mail["sender"], subject=mail["subject"],
-                                    body=mail["body"], store_name=name, policy=policy)
-            if decision.action == "reply":
-                box.save_draft(uid, mail, decision.message)
-            else:
-                box.escalate(uid, mail, decision.reason, decision.note)
-            print(f"{decision.action:8} {mail['sender']}: {mail['subject']}", flush=True)
+        for uid, raw in box.unread():
+            mail = {"sender": "unknown", "subject": "(unreadable email)"}
+            try:
+                mail = parse(raw)
+                decision = handle_email(client, shop, sender=mail["sender"], subject=mail["subject"],
+                                        body=mail["body"], store_name=name, policy=policy)
+                if decision.action == "reply":
+                    box.save_draft(uid, mail, decision.message)
+                else:
+                    box.escalate(uid, mail, decision.reason, decision.note)
+                print(f"{decision.action:8} {mail['sender']}: {mail['subject']}", flush=True)
+            except (ValueError, LookupError, TypeError, AttributeError) as e:
+                # A malformed email must not stop the inbox. Outages (network, IMAP, API) still raise and retry.
+                box.escalate(uid, mail, "email the agent couldn't process",
+                             f"The agent hit {type(e).__name__}. Please answer the starred email yourself.")
+                print(f"failed   {mail['sender']}: {type(e).__name__}", flush=True)
         time.sleep(args.every)
 
 
