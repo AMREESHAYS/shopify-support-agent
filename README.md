@@ -15,7 +15,7 @@ customer email ──► agent (Claude) ──► looks up the order in Shopify 
 ## What a store owner gets
 
 - **Faster first replies** for the questions that make up most support email: order status, tracking links and policy questions.
-- **No new helpdesk.** It works with the inbox the store already uses (Gmail, or any mailbox that allows IMAP with an app password).
+- **No new helpdesk.** It works with the inbox the store already uses (built for Gmail; [another provider](#3-claude-api-and-inbox) must confirm who sent each email).
 - **A human stays in control.** Nothing goes out without a person pressing send.
 
 ## Safety design
@@ -35,7 +35,7 @@ Support inboxes are public, so the agent treats every email as untrusted:
 
 ## Setup
 
-Requirements: Python 3.12+, [uv](https://docs.astral.sh/uv/), a Claude API key, a Shopify store, an IMAP mailbox, and an always-on Linux server with a fixed IP address.
+Requirements: Python 3.12+, [uv](https://docs.astral.sh/uv/), a Claude API key, a Shopify store, a Gmail inbox (or another IMAP provider that meets [step 3](#3-claude-api-and-inbox)), and an always-on Linux server with a fixed IP address.
 
 Shopify no longer lets store owners create private apps with a permanent token in their admin, so the agent connects through an app you create in Shopify's Dev Dashboard. The store owner only clicks two links and sends back one code. They never share a password.
 
