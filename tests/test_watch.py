@@ -19,11 +19,13 @@ def raw(subject="Order", charset="utf-8", body="Where is #1001?", auth=GENUINE):
 
 
 class FakeImap:
-    def __init__(self, emails):
-        self.emails, self.flags, self.saved = emails, [set() for _ in emails], []
+    def __init__(self, emails, refuse=()):
+        self.emails, self.flags, self.saved, self.refuse = emails, [set() for _ in emails], [], refuse
 
     def login(self, *a): pass
-    def select(self, *a): pass
+
+    def select(self, folder, readonly=False):
+        return ("NO" if f"select {folder}" in self.refuse else "OK"), [b""]
 
     def uid(self, cmd, uid, *args):
         if cmd == "SEARCH":
@@ -31,17 +33,21 @@ class FakeImap:
         if cmd == "FETCH":
             return "OK", [(b"", self.emails[int(uid)])]
         self.flags[int(uid)].add(args[1])
+        return "OK", [None]
 
     def append(self, folder, flags, date, data):
+        if folder in self.refuse:
+            return "NO", [b"over quota"]
         self.saved.append((folder, message_from_bytes(data, policy=policy.default)))
+        return "OK", [None]
 
 
 class Stop(BaseException):
     pass
 
 
-def watch(monkeypatch, emails, model=lambda *a, **kw: Decision("reply", message="Hello")):
-    imap = FakeImap(emails)
+def watch(monkeypatch, emails, model=lambda *a, **kw: Decision("reply", message="Hello"), refuse=()):
+    imap = FakeImap(emails, refuse)
 
     def stop(_):
         raise Stop
@@ -81,6 +87,19 @@ def test_outage_still_stops_the_loop_so_the_email_is_retried(monkeypatch):
 
     with pytest.raises(ConnectionError):
         watch(monkeypatch, [raw()], outage)
+
+
+def test_refused_draft_goes_to_a_human_instead_of_being_lost(monkeypatch):
+    imap = watch(monkeypatch, [raw()], refuse=["Drafts"])
+    assert imap.flags == [{"(\\Flagged)"}]
+    assert imap.saved[0][1]["Subject"].startswith("[Needs a human]")
+
+
+def test_wrong_drafts_folder_stops_the_agent_before_any_ai_call(monkeypatch):
+    calls = []
+    with pytest.raises(ValueError, match="DRAFTS_FOLDER"):
+        watch(monkeypatch, [raw()], lambda *a, **kw: calls.append(kw), refuse=["select Drafts"])
+    assert calls == []
 
 
 def test_long_body_is_cut():

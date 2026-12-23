@@ -86,13 +86,13 @@ def is_genuine(msg, sender: str) -> bool:
 
 def parse(raw: bytes) -> dict:
     msg = message_from_bytes(raw, policy=policy.default)
-    sender, message_id = parseaddr(msg["From"])[1], msg["Message-ID"] or ""
+    sender = parseaddr(msg["From"])[1]
     return {
         "sender": sender,
         "genuine": is_genuine(msg, sender),
         # An encoded subject can decode to several lines, which no reply header may contain.
         "subject": " ".join(visible(msg["Subject"] or "").split())[:500],
-        "message_id": message_id if len(message_id) < 1_000 else "",
+        "message_id": (msg["Message-ID"] or "").strip(),
         "body": read_body(msg),
     }
 
@@ -107,12 +107,20 @@ def draft_reply(original: dict, from_addr: str, text: str) -> bytes:
     draft["To"] = original["sender"]
     subject = original["subject"]
     draft["Subject"] = subject if subject.lower().startswith("re:") else f"Re: {subject}"
-    if original["message_id"]:
-        draft["In-Reply-To"] = original["message_id"]
-        draft["References"] = original["message_id"]
     # Quote what the AI read, not what the email app shows: the two can differ, and staff must be able to tell.
     draft.set_content(f"{text}\n\n{original['sender']} wrote:\n{quote(original['body'])}\n")
-    return draft.as_bytes()
+    # Added by hand, because EmailMessage garbles IDs too long for one line, such as Outlook's. No spaces or line
+    # breaks allowed, so a stranger's ID can't add headers.
+    links = b""
+    if re.fullmatch(r"<[!-~]{1,900}>", original["message_id"]):
+        links = "In-Reply-To: {0}\nReferences: {0}\n".format(original["message_id"]).encode()
+    return links + draft.as_bytes()
+
+
+def ok(answer):
+    """imaplib only returns "NO" when the server refuses something. Raise, so no email is lost silently."""
+    if answer[0] != "OK":
+        raise ValueError(f"The mail server refused: {answer[1]}")
 
 
 class Mailbox:
@@ -121,6 +129,8 @@ class Mailbox:
         self.imap.login(user, password)
         self.user = user
         self.drafts = drafts_folder
+        if self.imap.select(drafts_folder, readonly=True)[0] != "OK":  # found now, not after paying for a reply
+            raise ValueError(f"The mailbox has no folder {drafts_folder!r}. Check DRAFTS_FOLDER.")
 
     def unread(self):
         """Yield (uid, raw email) for unread, unstarred inbox messages without marking them read."""
@@ -131,13 +141,13 @@ class Mailbox:
             yield uid, parts[0][1]
 
     def save_draft(self, uid: bytes, original: dict, text: str):
-        self.imap.append(self.drafts, "\\Draft", imaplib.Time2Internaldate(time.time()),
-                         draft_reply(original, self.user, text))
-        self.imap.uid("STORE", uid, "+FLAGS", "(\\Seen)")
+        ok(self.imap.append(self.drafts, "\\Draft", imaplib.Time2Internaldate(time.time()),
+                            draft_reply(original, self.user, text)))
+        ok(self.imap.uid("STORE", uid, "+FLAGS", "(\\Seen)"))
 
     def escalate(self, uid: bytes, original: dict, reason: str, note: str):
         """Star the email and put the agent's note next to it, both unread, for a human."""
-        self.imap.uid("STORE", uid, "+FLAGS", "(\\Flagged)")
+        ok(self.imap.uid("STORE", uid, "+FLAGS", "(\\Flagged)"))
         memo = EmailMessage()
         memo["From"] = self.user
         memo["To"] = self.user
@@ -146,4 +156,4 @@ class Mailbox:
                          f"Full text of the email, including any part your email app hides:\n"
                          f"{quote(original.get('body', '(unreadable)'))}\n")
         # Starred, so the agent's own UNFLAGGED search skips it.
-        self.imap.append("INBOX", "\\Flagged", imaplib.Time2Internaldate(time.time()), memo.as_bytes())
+        ok(self.imap.append("INBOX", "\\Flagged", imaplib.Time2Internaldate(time.time()), memo.as_bytes()))

@@ -31,6 +31,18 @@ def test_draft_threads_the_reply():
         "On its way!\n\nalice@example.com wrote:\n> Hi, order #1001 hasn't arrived yet.")
 
 
+@pytest.mark.parametrize("message_id, kept", [
+    ("<AM0PR04MB6289A1B2C3D4E5F60718293A4B5C6@AM0PR04MB6289.eurprd04.prod.outlook.com>", True),
+    ("<a@b>\nBcc: x@evil.example", False),
+    ("<a@b> <c@d>", False),
+    ("<" + "x" * 2_000 + "@b>", False),
+])
+def test_draft_keeps_long_ids_and_drops_hostile_ones(message_id, kept):
+    draft = message_from_bytes(draft_reply({**parse(RAW), "message_id": message_id}, "help@lumenandleaf.example", "Hi"))
+    assert draft["In-Reply-To"] == draft["References"] == (message_id if kept else None)
+    assert draft["Bcc"] is None and draft["To"] == "alice@example.com"
+
+
 def genuine(auth, sender="Alice <alice@example.com>"):
     headers = "".join(f"Authentication-Results: {a}\n" for a in ([auth] if isinstance(auth, str) else auth))
     return parse(f"{headers}From: {sender}\n\nHi".encode())["genuine"]
