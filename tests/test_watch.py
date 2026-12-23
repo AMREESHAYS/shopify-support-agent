@@ -10,8 +10,11 @@ from shopify_support_agent import mailbox
 from shopify_support_agent.agent import Decision
 
 
-def raw(subject="Order", charset="utf-8", body="Where is #1001?"):
-    return (f"From: alice@example.com\r\nSubject: {subject}\r\nContent-Type: text/plain; charset={charset}\r\n\r\n"
+GENUINE = "mx.google.com; spf=pass smtp.mailfrom=alice@example.com; dmarc=pass (p=NONE) header.from=example.com"
+
+
+def raw(subject="Order", charset="utf-8", body="Where is #1001?", auth=GENUINE):
+    return (f"Authentication-Results: {auth}\r\nFrom: alice@example.com\r\nSubject: {subject}\r\nContent-Type: text/plain; charset={charset}\r\n\r\n"
             f"{body}").encode()
 
 
@@ -82,3 +85,30 @@ def test_outage_still_stops_the_loop_so_the_email_is_retried(monkeypatch):
 
 def test_long_body_is_cut():
     assert len(mailbox.parse(raw(body="A" * 5_000_000))["body"]) < 21_000
+
+
+@pytest.mark.parametrize("hostile", [
+    b"From: a@example.com\n" + b"".join(b"Content-Type: multipart/mixed; boundary=b%d\n\n--b%d\n" % (i, i) for i in range(1500)),
+    b"From: " + b"(" * 20_000 + b"\n\nhi",
+    b"From: a@example.com\nMessage-ID: <a@[\n\nhi",
+], ids=["nested parts", "brackets in From", "broken Message-ID"])
+def test_email_that_breaks_the_parser_goes_to_a_human(monkeypatch, hostile):
+    assert watch(monkeypatch, [hostile, raw()]).flags == [{"(\\Flagged)"}, {"(\\Seen)"}]
+
+
+def test_email_that_stalls_the_parser_is_given_up_on():
+    with pytest.raises(TimeoutError):
+        app.parse_in_time(b"From: " + b'"' * 200_000 + b"\n\nhi", seconds=1)
+
+
+def test_forged_sender_goes_to_a_human_without_calling_the_ai(monkeypatch):
+    calls = []
+    imap = watch(monkeypatch, [raw(auth="mx.google.com; spf=fail; dmarc=fail header.from=example.com"), raw()],
+                 lambda *a, **kw: calls.append(kw) or Decision("reply", message="Hello"))
+    assert imap.flags == [{"(\\Flagged)"}, {"(\\Seen)"}] and len(calls) == 1
+    assert "sender not confirmed" in imap.saved[0][1]["Subject"]
+
+
+def test_escalation_note_shows_the_text_the_agent_read(monkeypatch):
+    imap = watch(monkeypatch, [raw(body="Broken item")], lambda *a, **kw: Decision("escalate", reason="r", note="n"))
+    assert "> Broken item" in imap.saved[0][1].get_content()

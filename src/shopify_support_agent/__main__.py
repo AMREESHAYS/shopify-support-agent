@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+import signal
 import sys
 import time
 from pathlib import Path
@@ -11,9 +12,11 @@ import anthropic
 
 from . import connect
 from .agent import handle_email
+from .mailbox import Mailbox, parse
 from .shopify import DemoShopify, ShopifyClient
 
 DEMO = Path(__file__).resolve().parents[2] / "demo"
+FAILED = "The agent hit {}. Please answer the starred email yourself."
 
 
 def env(name: str) -> str:
@@ -65,6 +68,19 @@ def show(decision):
         print(f"ESCALATE ({decision.reason}):\n{decision.note}")
 
 
+def parse_in_time(raw: bytes, seconds: int = 20) -> dict:
+    """Read an email, giving up on one built to keep the parser busy for hours."""
+    def too_slow(*_):
+        raise TimeoutError
+
+    signal.signal(signal.SIGALRM, too_slow)
+    signal.alarm(seconds)
+    try:
+        return parse(raw)
+    finally:
+        signal.alarm(0)
+
+
 def main():
     p = argparse.ArgumentParser(prog="shopify-support-agent")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -98,15 +114,25 @@ def main():
                           store_name=name, policy=policy))
         return
 
-    from .mailbox import Mailbox, parse
-
     box = Mailbox(env("IMAP_HOST"), env("IMAP_USER"), env("IMAP_PASSWORD"),
                   os.environ.get("DRAFTS_FOLDER", "Drafts"))
     while True:
         for uid, raw in box.unread():
-            mail = {"sender": "unknown", "subject": "(unreadable email)"}
             try:
-                mail = parse(raw)
+                mail = parse_in_time(raw)
+            except Exception as e:  # reading touches no network, so any error is the email's fault, not an outage
+                mail = {"sender": "unknown", "subject": "(unreadable email)"}
+                box.escalate(uid, mail, "email the agent couldn't process", FAILED.format(type(e).__name__))
+                print(f"failed   unknown: {type(e).__name__}", flush=True)
+                continue
+            try:
+                if not mail["genuine"]:
+                    box.escalate(uid, mail, "sender not confirmed",
+                                 "The mail provider couldn't confirm this email really comes from that address, so "
+                                 "it may be forged. The agent didn't answer it. Before you share any order details, "
+                                 "check with the customer at the email address on the order.")
+                    print(f"unproven {mail['sender']}: {mail['subject']}", flush=True)
+                    continue
                 decision = handle_email(client, shop, sender=mail["sender"], subject=mail["subject"],
                                         body=mail["body"], store_name=name, policy=policy)
                 if decision.action == "reply":
@@ -116,8 +142,7 @@ def main():
                 print(f"{decision.action:8} {mail['sender']}: {mail['subject']}", flush=True)
             except (ValueError, LookupError, TypeError, AttributeError) as e:
                 # A malformed email must not stop the inbox. Outages (network, IMAP, API) still raise and retry.
-                box.escalate(uid, mail, "email the agent couldn't process",
-                             f"The agent hit {type(e).__name__}. Please answer the starred email yourself.")
+                box.escalate(uid, mail, "email the agent couldn't process", FAILED.format(type(e).__name__))
                 print(f"failed   {mail['sender']}: {type(e).__name__}", flush=True)
         time.sleep(args.every)
 
